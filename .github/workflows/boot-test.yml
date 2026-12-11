@@ -7,9 +7,10 @@ on:
         description: Seconds to let the image run before the screenshot
         required: false
         default: '900'
-  push:
-    branches: [ci/boot-harness]
-    paths: ['.github/workflows/boot-test.yml']
+      extra_flags:
+        description: Extra configure.sh flags
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -63,7 +64,7 @@ jobs:
         GITHUB_TOKEN: ${{ github.token }}
       run: |
         . "$HOME/.local/opt/rosbe/rosbe-env.sh"
-        ./configure.sh --clang -a amd64 \
+        ./configure.sh --clang -a amd64 ${{ github.event.inputs.extra_flags }} \
           -DBOOTLOADER_DEBUG_PORT=FILE \
           -DREACTOS_TARGET_NT=0xA00 \
           -DENABLE_CCACHE=1
