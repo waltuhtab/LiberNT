@@ -1,0 +1,119 @@
+name: Boot test
+
+on:
+  workflow_dispatch:
+    inputs:
+      boot_seconds:
+        description: Seconds to let the image run before the screenshot
+        required: false
+        default: '900'
+  push:
+    branches: [ci/boot-harness]
+    paths: ['.github/workflows/boot-test.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      BOOT_SECONDS: ${{ github.event.inputs.boot_seconds || '900' }}
+    steps:
+    - name: Free disk space
+      run: |
+        df -h /
+        sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/lib/jvm /usr/local/share/powershell /usr/local/share/chromium
+        sudo docker system prune --all --force
+        df -h /
+
+    - name: Source checkout
+      uses: actions/checkout@v6
+
+    - name: Install host build tools
+      run: |
+        sudo grep -rlE 'packages\.microsoft\.com' /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null | xargs -r sudo rm -f
+        for attempt in 1 2 3 4; do
+          if sudo apt-get update && sudo apt-get install -y cmake ninja-build flex bison ccache wget xz-utils tar python3-mako python3-yaml python3-packaging glslang-tools msitools qemu-system-x86 imagemagick; then
+            break
+          fi
+          if [ "$attempt" -eq 4 ]; then
+            exit 1
+          fi
+          sleep $((30 * attempt))
+        done
+        qemu-system-x86_64 --version
+
+    - name: Install RosBE
+      run: |
+        curl -fsSL https://raw.githubusercontent.com/LiberNT/libernt-build-toolchain/main/rosbe-unix-bootstrap.sh -o /tmp/rosbe-bootstrap.sh
+        for attempt in 1 2 3 4; do
+          if sh /tmp/rosbe-bootstrap.sh; then
+            break
+          fi
+          if [ "$attempt" -eq 4 ]; then
+            exit 1
+          fi
+          sleep $((60 * attempt))
+        done
+
+    - name: Configure
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+      run: |
+        . "$HOME/.local/opt/rosbe/rosbe-env.sh"
+        ./configure.sh --clang -a amd64 \
+          -DBOOTLOADER_DEBUG_PORT=FILE \
+          -DREACTOS_TARGET_NT=0xA00 \
+          -DENABLE_CCACHE=1
+        echo "OUTDIR=output-Clang-amd64-debug" >> "$GITHUB_ENV"
+
+    - name: Build the image
+      run: |
+        . "$HOME/.local/opt/rosbe/rosbe-env.sh"
+        ninja -C "$OUTDIR" submodules
+        ninja -C "$OUTDIR" liberntimg -k0
+        ls -la "$OUTDIR"/LiberNT.img
+
+    - name: Boot it in QEMU
+      run: |
+        mkdir -p boot
+        qemu-system-x86_64 -m 2048 -smp 2 -accel tcg,thread=multi \
+          -drive file="$OUTDIR"/LiberNT.img,format=raw,if=ide \
+          -vga std -display none -no-reboot \
+          -serial file:boot/serial.log \
+          -monitor unix:boot/monitor.sock,server,nowait &
+        QPID=$!
+        sleep "$BOOT_SECONDS"
+        python3 - <<'PY'
+        import socket, time
+        s = socket.socket(socket.AF_UNIX)
+        s.connect("boot/monitor.sock")
+        time.sleep(0.5)
+        s.recv(65536)
+        for cmd in ("screendump boot/screen.ppm", "info status", "info registers"):
+            s.sendall((cmd + "\n").encode())
+            time.sleep(2)
+            try:
+                print(cmd, "->", s.recv(65536).decode(errors="replace")[:300])
+            except Exception as exc:
+                print(cmd, "read failed:", exc)
+        s.close()
+        PY
+        kill "$QPID" 2>/dev/null || true
+        sleep 3
+        convert boot/screen.ppm boot/screen.png || true
+        ls -la boot
+        echo "=== serial log, last 200 lines ==="
+        tail -n 200 boot/serial.log || true
+        echo "=== serial log, line count ==="
+        wc -l boot/serial.log || true
+
+    - name: Upload the boot evidence
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: boot-evidence
+        path: boot
+        if-no-files-found: warn
