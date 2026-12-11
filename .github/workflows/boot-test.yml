@@ -18,7 +18,7 @@ permissions:
 jobs:
   boot:
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
+    timeout-minutes: 360
     env:
       BOOT_SECONDS: ${{ github.event.inputs.boot_seconds || '900' }}
     steps:
