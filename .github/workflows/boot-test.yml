@@ -1,0 +1,184 @@
+name: Boot test
+
+on:
+  workflow_dispatch:
+    inputs:
+      boot_seconds:
+        description: Seconds to let the image run before each screenshot
+        required: false
+        default: '900'
+      boots:
+        description: How many times to boot the same image
+        required: false
+        default: '2'
+      extra_flags:
+        description: Extra configure.sh flags
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      BOOT_SECONDS: ${{ github.event.inputs.boot_seconds || '900' }}
+      BOOTS: ${{ github.event.inputs.boots || '2' }}
+    steps:
+    - name: Free disk space
+      run: |
+        df -h /
+        sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/lib/jvm /usr/local/share/powershell /usr/local/share/chromium
+        sudo docker system prune --all --force
+        df -h /
+
+    - name: Source checkout
+      uses: actions/checkout@v6
+
+    - name: Install host build tools
+      run: |
+        sudo grep -rlE 'packages\.microsoft\.com' /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null | xargs -r sudo rm -f
+        for attempt in 1 2 3 4; do
+          if sudo apt-get update && sudo apt-get install -y cmake ninja-build flex bison ccache wget xz-utils tar python3-mako python3-yaml python3-packaging glslang-tools msitools qemu-system-x86 imagemagick p7zip-full util-linux file; then
+            break
+          fi
+          if [ "$attempt" -eq 4 ]; then
+            exit 1
+          fi
+          sleep $((30 * attempt))
+        done
+        qemu-system-x86_64 --version
+        7z i | head -5
+
+    - name: Install RosBE
+      run: |
+        curl -fsSL https://raw.githubusercontent.com/LiberNT/libernt-build-toolchain/main/rosbe-unix-bootstrap.sh -o /tmp/rosbe-bootstrap.sh
+        for attempt in 1 2 3 4; do
+          if sh /tmp/rosbe-bootstrap.sh; then
+            break
+          fi
+          if [ "$attempt" -eq 4 ]; then
+            exit 1
+          fi
+          sleep $((60 * attempt))
+        done
+
+    - name: Restore ccache
+      id: ccache
+      uses: actions/cache@v4
+      with:
+        path: ~/.ccache
+        key: ccache-${{ runner.os }}-amd64-debug-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: |
+          ccache-${{ runner.os }}-amd64-debug-
+
+    - name: Configure
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+      run: |
+        echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
+        echo "CCACHE_MAXSIZE=3G" >> "$GITHUB_ENV"
+        echo "CCACHE_COMPRESSLEVEL=10" >> "$GITHUB_ENV"
+        echo "CCACHE_SLOPPINESS=time_macros" >> "$GITHUB_ENV"
+        ccache -z || true
+        . "$HOME/.local/opt/rosbe/rosbe-env.sh"
+        ./configure.sh --clang -a amd64 ${{ github.event.inputs.extra_flags }} \
+          -DBOOTLOADER_DEBUG_PORT=FILE \
+          -DREACTOS_TARGET_NT=0xA00 \
+          -DENABLE_CCACHE=1
+        echo "OUTDIR=output-Clang-amd64-debug" >> "$GITHUB_ENV"
+
+    - name: Build the image
+      run: |
+        . "$HOME/.local/opt/rosbe/rosbe-env.sh"
+        ninja -C "$OUTDIR" submodules
+        ninja -C "$OUTDIR" liberntimg -k0
+        ls -la "$OUTDIR"/LiberNT.img
+        ccache -s || true
+
+    - name: Boot it in QEMU
+      run: |
+        mkdir -p boot
+        cat > /tmp/mon.py <<'PY'
+        import os, socket, time
+        i = os.environ["BOOT_INDEX"]
+        s = socket.socket(socket.AF_UNIX)
+        s.connect("boot/monitor-%s.sock" % i)
+        time.sleep(0.5)
+        s.recv(65536)
+        for cmd in ("screendump boot/screen-%s.ppm" % i, "info status"):
+            s.sendall((cmd + "\n").encode())
+            time.sleep(2)
+            try:
+                print(cmd, "->", s.recv(65536).decode(errors="replace")[:300])
+            except Exception as exc:
+                print(cmd, "read failed:", exc)
+        s.close()
+        PY
+        for i in $(seq 1 "$BOOTS"); do
+          echo "=== boot $i ==="
+          qemu-system-x86_64 -m 2048 -smp 2 -accel tcg,thread=multi \
+            -drive file="$OUTDIR"/LiberNT.img,format=raw,if=ide \
+            -vga std -display none -no-reboot \
+            -serial file:boot/serial-$i.log \
+            -monitor unix:boot/monitor-$i.sock,server,nowait &
+          QPID=$!
+          sleep "$BOOT_SECONDS"
+          BOOT_INDEX="$i" python3 /tmp/mon.py || true
+          kill "$QPID" 2>/dev/null || true
+          sleep 5
+          convert boot/screen-$i.ppm boot/screen-$i.png || true
+          ls -la boot
+          echo "=== serial-$i.log, last 40 lines ==="
+          tail -n 40 boot/serial-$i.log || true
+          echo "=== serial-$i.log, line count ==="
+          wc -l boot/serial-$i.log || true
+        done
+
+    - name: Look for the boot log inside the image
+      if: always()
+      run: |
+        mkdir -p boot
+        IMG="$OUTDIR/LiberNT.img"
+        ls -la "$IMG" || true
+        file "$IMG" || true
+        sfdisk -d "$IMG" > boot/sfdisk.txt 2>&1 || true
+        cat boot/sfdisk.txt || true
+        7z l "$IMG" > boot/7z-whole.txt 2>&1 || true
+        grep -in 'lastboot\|prevboot\|Logs' boot/7z-whole.txt || true
+        START=$(sfdisk -d "$IMG" 2>/dev/null | sed -n 's/.*start=[[:space:]]*\([0-9]*\).*type=7.*/\1/p' | head -1)
+        echo "ntfs start sector: $START"
+        if [ -n "$START" ]; then
+          dd if="$IMG" of=boot/part.img bs=512 skip="$START" status=none
+          7z l boot/part.img > boot/7z-part.txt 2>&1 || true
+          grep -in 'lastboot\|prevboot\|Logs' boot/7z-part.txt || true
+          7z x -y -oboot/os boot/part.img 'Windows/Logs/*' > boot/7z-extract.txt 2>&1 || true
+          find boot/os -type f 2>/dev/null | head -20
+          for f in boot/os/Windows/Logs/*; do
+            echo "== $f"
+            ls -la "$f"
+            head -c 300 "$f" 2>/dev/null
+            echo
+          done
+          rm -f boot/part.img
+        fi
+
+    - name: Compress the image
+      if: always()
+      run: |
+        IMG="$OUTDIR/LiberNT.img"
+        ls -la "$IMG" || true
+        if [ -f "$IMG" ]; then
+          7z a -mx=1 -bb0 boot/image.7z "$IMG" > boot/compress.txt 2>&1 || xz -1 -T0 -c "$IMG" > boot/image.xz
+        fi
+        ls -la boot
+
+    - name: Upload the boot evidence
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: boot-evidence
+        path: boot
+        if-no-files-found: warn
