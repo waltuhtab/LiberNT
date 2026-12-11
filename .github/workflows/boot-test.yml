@@ -59,10 +59,24 @@ jobs:
           sleep $((60 * attempt))
         done
 
+    - name: Restore ccache
+      id: ccache
+      uses: actions/cache@v4
+      with:
+        path: ~/.ccache
+        key: ccache-${{ runner.os }}-amd64-debug-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: |
+          ccache-${{ runner.os }}-amd64-debug-
+
     - name: Configure
       env:
         GITHUB_TOKEN: ${{ github.token }}
       run: |
+        echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
+        echo "CCACHE_MAXSIZE=3G" >> "$GITHUB_ENV"
+        echo "CCACHE_COMPRESSLEVEL=10" >> "$GITHUB_ENV"
+        echo "CCACHE_SLOPPINESS=time_macros" >> "$GITHUB_ENV"
+        ccache -z || true
         . "$HOME/.local/opt/rosbe/rosbe-env.sh"
         ./configure.sh --clang -a amd64 ${{ github.event.inputs.extra_flags }} \
           -DBOOTLOADER_DEBUG_PORT=FILE \
@@ -76,6 +90,7 @@ jobs:
         ninja -C "$OUTDIR" submodules
         ninja -C "$OUTDIR" liberntimg -k0
         ls -la "$OUTDIR"/LiberNT.img
+        ccache -s || true
 
     - name: Boot it in QEMU
       run: |
