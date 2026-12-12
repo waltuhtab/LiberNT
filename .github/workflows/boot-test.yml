@@ -15,6 +15,10 @@ on:
         description: Extra configure.sh flags
         required: false
         default: ''
+      boot_mode:
+        description: Where the image is attached - ide, usb2 (EHCI) or usb3 (xHCI)
+        required: false
+        default: 'ide'
 
 permissions:
   contents: read
@@ -26,6 +30,7 @@ jobs:
     env:
       BOOT_SECONDS: ${{ github.event.inputs.boot_seconds || '900' }}
       BOOTS: ${{ github.event.inputs.boots || '2' }}
+      BOOT_MODE: ${{ github.event.inputs.boot_mode || 'ide' }}
     steps:
     - name: Free disk space
       run: |
@@ -102,6 +107,18 @@ jobs:
       continue-on-error: true
       run: |
         mkdir -p boot
+        case "$BOOT_MODE" in
+          usb2)
+            DRIVE_ARGS="-drive if=none,id=stick,file=$OUTDIR/LiberNT.img,format=raw -device usb-ehci,id=ehci -device usb-storage,bus=ehci.0,drive=stick"
+            ;;
+          usb3)
+            DRIVE_ARGS="-drive if=none,id=stick,file=$OUTDIR/LiberNT.img,format=raw -device qemu-xhci,id=xhci -device usb-storage,bus=xhci.0,drive=stick"
+            ;;
+          *)
+            DRIVE_ARGS="-drive file=$OUTDIR/LiberNT.img,format=raw,if=ide"
+            ;;
+        esac
+        echo "boot mode: $BOOT_MODE"
         cat > /tmp/mon.py <<'PY'
         import os, socket, time
         i = os.environ["BOOT_INDEX"]
@@ -121,7 +138,7 @@ jobs:
         for i in $(seq 1 "$BOOTS"); do
           echo "=== boot $i ==="
           qemu-system-x86_64 -m 2048 -smp 2 -accel tcg,thread=multi \
-            -drive file="$OUTDIR"/LiberNT.img,format=raw,if=ide \
+            $DRIVE_ARGS \
             -vga std -display none -no-reboot \
             -serial file:boot/serial-$i.log \
             -monitor unix:boot/monitor-$i.sock,server,nowait &
