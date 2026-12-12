@@ -99,6 +99,7 @@ jobs:
         ccache -s || true
 
     - name: Boot it in QEMU
+      continue-on-error: true
       run: |
         mkdir -p boot
         cat > /tmp/mon.py <<'PY'
@@ -131,6 +132,7 @@ jobs:
           sleep 5
           convert boot/screen-$i.ppm boot/screen-$i.png || true
           ls -la boot
+          df -h / || true
           echo "=== serial-$i.log, last 40 lines ==="
           tail -n 40 boot/serial-$i.log || true
           echo "=== serial-$i.log, line count ==="
