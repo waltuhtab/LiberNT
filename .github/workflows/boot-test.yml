@@ -255,6 +255,15 @@ jobs:
             head -c 300 "$f" 2>/dev/null
             echo
           done
+          echo "=== NTFS volume validation ===" | tee boot/ntfs-check.txt
+          ntfsfix -n boot/part.img 2>&1 | tee -a boot/ntfs-check.txt || true
+          echo "--- ntfsinfo" | tee -a boot/ntfs-check.txt
+          ntfsinfo -m boot/part.img 2>&1 | head -30 | tee -a boot/ntfs-check.txt || true
+          for d in /Windows/system32 /Windows/SysWOW64 /Windows/system32/drivers /Windows; do
+            echo "--- listing $d" | tee -a boot/ntfs-check.txt
+            ntfsls -f boot/part.img "$d" 2>&1 | head -5 | tee -a boot/ntfs-check.txt || true
+            echo "    entries: $(ntfsls -f boot/part.img "$d" 2>/dev/null | wc -l)" | tee -a boot/ntfs-check.txt
+          done
           rm -f boot/part.img
         fi
 
