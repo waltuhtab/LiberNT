@@ -16,7 +16,7 @@ on:
         required: false
         default: ''
       boot_mode:
-        description: Where the image is attached - ide, usb2 (EHCI), usb2ro (EHCI, write-protected), usb3 (xHCI) or ntfs (ide boot plus a clean and a dirty NTFS disk on USB storage)
+        description: Where the image is attached - ide, usb2 (EHCI), usb2ro (EHCI, write-protected), usb3 (xHCI) or ntfs (ide boot plus a clean and a dirty NTFS disk on USB storage) or uefi (same image under OVMF)
         required: false
         default: 'ide'
       stick_url:
@@ -50,7 +50,7 @@ jobs:
       run: |
         sudo grep -rlE 'packages\.microsoft\.com' /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null | xargs -r sudo rm -f
         for attempt in 1 2 3 4; do
-          if sudo apt-get update && sudo apt-get install -y cmake ninja-build flex bison ccache wget xz-utils tar python3-mako python3-yaml python3-packaging glslang-tools msitools qemu-system-x86 imagemagick p7zip-full util-linux file ntfs-3g; then
+          if sudo apt-get update && sudo apt-get install -y cmake ninja-build flex bison ccache wget xz-utils tar python3-mako python3-yaml python3-packaging glslang-tools msitools qemu-system-x86 ovmf imagemagick p7zip-full util-linux file ntfs-3g; then
             break
           fi
           if [ "$attempt" -eq 4 ]; then
@@ -123,6 +123,13 @@ jobs:
         ntfsfix -n /tmp/ntfs-dirty.img 2>&1 | head -20 || true
         ls -la /tmp/ntfs-clean.img /tmp/ntfs-dirty.img
 
+    - name: Prepare the OVMF variable store
+      if: github.event.inputs.boot_mode == 'uefi'
+      run: |
+        ls -la /usr/share/OVMF/ | head -20
+        cp /usr/share/OVMF/OVMF_VARS_4M.fd /tmp/OVMF_VARS.fd
+        ls -la /tmp/OVMF_VARS.fd
+
     - name: Fetch the stick image
       if: github.event.inputs.boot_mode == 'stick'
       run: |
@@ -169,6 +176,9 @@ jobs:
             ;;
           usb3)
             DRIVE_ARGS="-drive if=none,id=stick,file=$OUTDIR/LiberNT.img,format=raw -device qemu-xhci,id=xhci -device usb-storage,bus=xhci.0,drive=stick"
+            ;;
+          uefi)
+            DRIVE_ARGS="-machine pc -drive if=pflash,format=raw,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd -drive if=pflash,format=raw,file=/tmp/OVMF_VARS.fd -drive file=$OUTDIR/LiberNT.img,format=raw,if=ide"
             ;;
           stick)
             DRIVE_ARGS="-drive file=$OUTDIR/LiberNT.img,format=raw,if=ide,index=0 -drive if=none,id=stick1,file=/tmp/stick.img,format=raw -device usb-ehci,id=ehci -device usb-storage,bus=ehci.0,drive=stick1"
