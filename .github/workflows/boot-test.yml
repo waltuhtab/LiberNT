@@ -16,7 +16,7 @@ on:
         required: false
         default: ''
       boot_mode:
-        description: Where the image is attached - ide, usb2 (EHCI), usb2ro (EHCI, write-protected), usb3 (xHCI) or ntfs (ide plus a clean and a dirty NTFS disk)
+        description: Where the image is attached - ide, usb2 (EHCI), usb2ro (EHCI, write-protected), usb3 (xHCI) or ntfs (ide boot plus a clean and a dirty NTFS disk on USB storage)
         required: false
         default: 'ide'
 
@@ -134,7 +134,7 @@ jobs:
             DRIVE_ARGS="-drive if=none,id=stick,file=$OUTDIR/LiberNT.img,format=raw -device qemu-xhci,id=xhci -device usb-storage,bus=xhci.0,drive=stick"
             ;;
           ntfs)
-            DRIVE_ARGS="-drive file=$OUTDIR/LiberNT.img,format=raw,if=ide,index=0 -drive file=/tmp/ntfs-clean.img,format=raw,if=ide,index=1 -drive file=/tmp/ntfs-dirty.img,format=raw,if=ide,index=2"
+            DRIVE_ARGS="-drive file=$OUTDIR/LiberNT.img,format=raw,if=ide,index=0 -drive if=none,id=stick1,file=/tmp/ntfs-clean.img,format=raw -drive if=none,id=stick2,file=/tmp/ntfs-dirty.img,format=raw -device usb-ehci,id=ehci -device usb-storage,bus=ehci.0,drive=stick1 -device usb-storage,bus=ehci.0,drive=stick2"
             ;;
           *)
             DRIVE_ARGS="-drive file=$OUTDIR/LiberNT.img,format=raw,if=ide"
