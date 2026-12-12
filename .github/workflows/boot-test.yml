@@ -259,11 +259,19 @@ jobs:
           ntfsfix -n boot/part.img 2>&1 | tee -a boot/ntfs-check.txt || true
           echo "--- ntfsinfo" | tee -a boot/ntfs-check.txt
           ntfsinfo -m boot/part.img 2>&1 | head -30 | tee -a boot/ntfs-check.txt || true
-          for d in /Windows/system32 /Windows/SysWOW64 /Windows/system32/drivers /Windows; do
-            echo "--- listing $d" | tee -a boot/ntfs-check.txt
-            ntfsls -f boot/part.img "$d" 2>&1 | head -5 | tee -a boot/ntfs-check.txt || true
-            echo "    entries: $(ntfsls -f boot/part.img "$d" 2>/dev/null | wc -l)" | tee -a boot/ntfs-check.txt
-          done
+          echo "--- root listing" | tee -a boot/ntfs-check.txt
+          ntfsls -f boot/part.img 2>&1 | head -10 | tee -a boot/ntfs-check.txt || true
+          echo "--- read-only traversal through ntfs-3g" | tee -a boot/ntfs-check.txt
+          sudo mkdir -p /mnt/ntfsvol
+          if sudo mount -t ntfs-3g -o ro boot/part.img /mnt/ntfsvol 2>>boot/ntfs-check.txt; then
+            for d in Windows Windows/system32 Windows/SysWOW64 Windows/system32/drivers Windows/system32/config; do
+              echo "  $d: $(sudo find /mnt/ntfsvol/$d -maxdepth 1 2>>boot/ntfs-check.txt | wc -l) entries" | tee -a boot/ntfs-check.txt
+            done
+            echo "  total files under Windows: $(sudo find /mnt/ntfsvol/Windows -type f 2>>boot/ntfs-check.txt | wc -l)" | tee -a boot/ntfs-check.txt
+            sudo umount /mnt/ntfsvol || true
+          else
+            echo "  mount failed" | tee -a boot/ntfs-check.txt
+          fi
           rm -f boot/part.img
         fi
 
