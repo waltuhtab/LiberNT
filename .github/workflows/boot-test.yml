@@ -16,7 +16,7 @@ on:
         required: false
         default: ''
       boot_mode:
-        description: Where the image is attached - ide, usb2 (EHCI) or usb3 (xHCI)
+        description: Where the image is attached - ide, usb2 (EHCI), usb2ro (EHCI, write-protected) or usb3 (xHCI)
         required: false
         default: 'ide'
 
@@ -110,6 +110,9 @@ jobs:
         case "$BOOT_MODE" in
           usb2)
             DRIVE_ARGS="-drive if=none,id=stick,file=$OUTDIR/LiberNT.img,format=raw -device usb-ehci,id=ehci -device usb-storage,bus=ehci.0,drive=stick"
+            ;;
+          usb2ro)
+            DRIVE_ARGS="-drive if=none,id=stick,file=$OUTDIR/LiberNT.img,format=raw,readonly=on -device usb-ehci,id=ehci -device usb-storage,bus=ehci.0,drive=stick"
             ;;
           usb3)
             DRIVE_ARGS="-drive if=none,id=stick,file=$OUTDIR/LiberNT.img,format=raw -device qemu-xhci,id=xhci -device usb-storage,bus=xhci.0,drive=stick"
