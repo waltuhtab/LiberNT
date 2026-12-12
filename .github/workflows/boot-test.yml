@@ -16,7 +16,7 @@ on:
         required: false
         default: ''
       boot_mode:
-        description: Where the image is attached - ide, usb2 (EHCI), usb2ro (EHCI, write-protected) or usb3 (xHCI)
+        description: Where the image is attached - ide, usb2 (EHCI), usb2ro (EHCI, write-protected), usb3 (xHCI) or ntfs (ide plus a clean and a dirty NTFS disk)
         required: false
         default: 'ide'
 
@@ -46,7 +46,7 @@ jobs:
       run: |
         sudo grep -rlE 'packages\.microsoft\.com' /etc/apt/sources.list /etc/apt/sources.list.d 2>/dev/null | xargs -r sudo rm -f
         for attempt in 1 2 3 4; do
-          if sudo apt-get update && sudo apt-get install -y cmake ninja-build flex bison ccache wget xz-utils tar python3-mako python3-yaml python3-packaging glslang-tools msitools qemu-system-x86 imagemagick p7zip-full util-linux file; then
+          if sudo apt-get update && sudo apt-get install -y cmake ninja-build flex bison ccache wget xz-utils tar python3-mako python3-yaml python3-packaging glslang-tools msitools qemu-system-x86 imagemagick p7zip-full util-linux file ntfs-3g; then
             break
           fi
           if [ "$attempt" -eq 4 ]; then
@@ -103,6 +103,22 @@ jobs:
         ls -la "$OUTDIR"/LiberNT.img
         ccache -s || true
 
+    - name: Prepare the NTFS test disks
+      if: github.event.inputs.boot_mode == 'ntfs'
+      run: |
+        dd if=/dev/zero of=/tmp/ntfs-clean.img bs=1M count=64 status=none
+        mkntfs -F -q -L CLEAN /tmp/ntfs-clean.img
+        cp /tmp/ntfs-clean.img /tmp/ntfs-dirty.img
+        sudo mkdir -p /mnt/dirty
+        sudo ntfs-3g /tmp/ntfs-dirty.img /mnt/dirty
+        echo hello | sudo tee /mnt/dirty/written.txt
+        # Leave the volume dirty: kill the mount without unmounting.
+        sudo pkill -9 -f 'ntfs-3g /tmp/ntfs-dirty.img' || true
+        sleep 2
+        sudo umount -l /mnt/dirty 2>/dev/null || true
+        ntfsfix -n /tmp/ntfs-dirty.img 2>&1 | head -20 || true
+        ls -la /tmp/ntfs-clean.img /tmp/ntfs-dirty.img
+
     - name: Boot it in QEMU
       continue-on-error: true
       run: |
@@ -116,6 +132,9 @@ jobs:
             ;;
           usb3)
             DRIVE_ARGS="-drive if=none,id=stick,file=$OUTDIR/LiberNT.img,format=raw -device qemu-xhci,id=xhci -device usb-storage,bus=xhci.0,drive=stick"
+            ;;
+          ntfs)
+            DRIVE_ARGS="-drive file=$OUTDIR/LiberNT.img,format=raw,if=ide,index=0 -drive file=/tmp/ntfs-clean.img,format=raw,if=ide,index=1 -drive file=/tmp/ntfs-dirty.img,format=raw,if=ide,index=2"
             ;;
           *)
             DRIVE_ARGS="-drive file=$OUTDIR/LiberNT.img,format=raw,if=ide"
@@ -157,6 +176,8 @@ jobs:
           tail -n 40 boot/serial-$i.log || true
           echo "=== serial-$i.log, line count ==="
           wc -l boot/serial-$i.log || true
+          echo "=== serial-$i.log, volume mount and log-file decisions ==="
+          grep -in 'readonly\|read-only\|LFS\|Log recovery\|volume\|NTFS' boot/serial-$i.log | tail -n 40 || true
         done
 
     - name: Look for the boot log inside the image
