@@ -19,6 +19,10 @@ on:
         description: Where the image is attached - ide, usb2 (EHCI), usb2ro (EHCI, write-protected), usb3 (xHCI) or ntfs (ide boot plus a clean and a dirty NTFS disk on USB storage)
         required: false
         default: 'ide'
+      stick_url:
+        description: For boot_mode=stick, a URL to a raw image of a real device to attach as a USB disk
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -119,6 +123,39 @@ jobs:
         ntfsfix -n /tmp/ntfs-dirty.img 2>&1 | head -20 || true
         ls -la /tmp/ntfs-clean.img /tmp/ntfs-dirty.img
 
+    - name: Fetch the stick image
+      if: github.event.inputs.boot_mode == 'stick'
+      run: |
+        curl -fsSL -o /tmp/stick.zip "${{ github.event.inputs.stick_url }}"
+        cd /tmp
+        if file stick.zip | grep -qi zip; then unzip -o -q stick.zip; else mv stick.zip stick.img; fi
+        ls -la /tmp/*.img
+        IMG=$(ls -S /tmp/*.img | head -1)
+        echo "using $IMG"
+        python3 - "$IMG" <<'PY'
+        import struct, sys
+        path = sys.argv[1]
+        data = open(path, 'rb').read(512)
+        nonzero = sum(1 for b in data if b)
+        print("first sector non-zero bytes:", nonzero)
+        if nonzero == 0:
+            sys.exit("the image starts with zeros: not a disk image")
+        end = 0
+        for i in range(4):
+            entry = data[446 + 16 * i: 462 + 16 * i]
+            lba, count = struct.unpack_from('<II', entry, 8)
+            print("partition", i, "start", lba, "sectors", count)
+            if count:
+                end = max(end, (lba + count) * 512)
+        if end > 0:
+            import os
+            if os.path.getsize(path) < end:
+                print("extending the image to", end, "bytes")
+                with open(path, 'ab') as f:
+                    f.truncate(end)
+        PY
+        cp "$IMG" /tmp/stick.img
+
     - name: Boot it in QEMU
       continue-on-error: true
       run: |
@@ -132,6 +169,9 @@ jobs:
             ;;
           usb3)
             DRIVE_ARGS="-drive if=none,id=stick,file=$OUTDIR/LiberNT.img,format=raw -device qemu-xhci,id=xhci -device usb-storage,bus=xhci.0,drive=stick"
+            ;;
+          stick)
+            DRIVE_ARGS="-drive file=$OUTDIR/LiberNT.img,format=raw,if=ide,index=0 -drive if=none,id=stick1,file=/tmp/stick.img,format=raw -device usb-ehci,id=ehci -device usb-storage,bus=ehci.0,drive=stick1"
             ;;
           ntfs)
             DRIVE_ARGS="-drive file=$OUTDIR/LiberNT.img,format=raw,if=ide,index=0 -drive if=none,id=stick1,file=/tmp/ntfs-clean.img,format=raw -drive if=none,id=stick2,file=/tmp/ntfs-dirty.img,format=raw -device usb-ehci,id=ehci -device usb-storage,bus=ehci.0,drive=stick1 -device usb-storage,bus=ehci.0,drive=stick2"
