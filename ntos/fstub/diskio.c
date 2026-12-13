@@ -116,7 +116,18 @@ FstubTransfer(
         IoGetNextIrpStackLocation(Irp)->Flags |= SL_OVERRIDE_VERIFY_VOLUME;
     }
 
-    return FstubSendIrp(Irp, Disk->DeviceObject, &Event, &IoStatus);
+    NTSTATUS Status = FstubSendIrp(Irp, Disk->DeviceObject, &Event, &IoStatus);
+
+    if (NT_SUCCESS(Status) && MajorFunction == IRP_MJ_READ && Lba == 0 && SectorCount == 1)
+    {
+        PUCHAR Sector = Buffer;
+
+        DPRINT1("fstub: lba0 on %p: jump %02x %02x, sig %02x%02x%02x%02x\n",
+                Disk->DeviceObject, Sector[0], Sector[1],
+                Sector[0x1b8], Sector[0x1b9], Sector[0x1ba], Sector[0x1bb]);
+    }
+
+    return Status;
 }
 
 /* PUBLIC FUNCTIONS ***********************************************************/

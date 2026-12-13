@@ -1604,6 +1604,22 @@ PartMgrRefreshDiskData(
     FdoExtension->DiskData.DiskSize = geometryEx.DiskSize.QuadPart;
     FdoExtension->DiskData.BytesPerSector = geometryEx.Geometry.BytesPerSector;
 
+    {
+        STORAGE_DEVICE_NUMBER devNumber;
+        NTSTATUS numberStatus = IssueSyncIoControlRequest(IOCTL_STORAGE_GET_DEVICE_NUMBER,
+                                                          FdoExtension->LowerDevice,
+                                                          NULL,
+                                                          0,
+                                                          &devNumber,
+                                                          sizeof(devNumber),
+                                                          FALSE);
+        DPRINT1("partmgr: fdo %p lower %p storage number %ld partition %ld (status %lx)\n",
+                FdoExtension->DeviceObject, FdoExtension->LowerDevice,
+                NT_SUCCESS(numberStatus) ? devNumber.DeviceNumber : 0xffffffff,
+                NT_SUCCESS(numberStatus) ? devNumber.PartitionNumber : 0xffffffff,
+                numberStatus);
+    }
+
     // get the partition style-related info
     PDRIVE_LAYOUT_INFORMATION_EX layoutEx = NULL;
     status = PartMgrGetDriveLayout(FdoExtension, &layoutEx);
