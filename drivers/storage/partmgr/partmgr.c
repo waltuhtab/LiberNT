@@ -278,8 +278,9 @@ PartMgrCheckSignatureCollision(
 
     if (twin)
     {
-        ERR("Disk %lu has the same signature as disk %lu, so it stays offline\n",
-            FdoExtension->DiskData.DeviceNumber, twinNumber);
+        ERR("Disk %lu has the same signature as disk %lu, so it stays offline (0x%08lx == 0x%08lx)\n",
+            FdoExtension->DiskData.DeviceNumber, twinNumber,
+            FdoExtension->DiskData.Mbr.Signature, twin->DiskData.Mbr.Signature);
     }
 }
 
