@@ -278,6 +278,13 @@ IoReadPartitionTableEx(
         Status = FstubSuperFloppyLayout(Disk, &Layout);
     }
 
+    if (NT_SUCCESS(Status) && Layout != NULL)
+    {
+        DPRINT1("fstub: device %p style %lu count %lu signature %08lx\n",
+                DeviceObject, Layout->PartitionStyle, Layout->PartitionCount,
+                Layout->PartitionStyle == PARTITION_STYLE_MBR ? Layout->Mbr.Signature : 0);
+    }
+
     FstubFreeDiskInformation(Disk);
 
     if (!NT_SUCCESS(Status))

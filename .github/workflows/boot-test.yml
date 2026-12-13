@@ -16,7 +16,7 @@ on:
         required: false
         default: ''
       boot_mode:
-        description: Where the image is attached - ide, usb2 (EHCI), usb2ro (EHCI, write-protected), usb3 (xHCI) or ntfs (ide boot plus a clean and a dirty NTFS disk on USB storage) or uefi (same image under OVMF) or stickboot (boot from the captured device image) or stickide (ide boot plus the captured volume as a second IDE disk)
+        description: Where the image is attached - ide, usb2 (EHCI), usb2ro (EHCI, write-protected), usb3 (xHCI) or ntfs (ide boot plus a clean and a dirty NTFS disk on USB storage) or uefi (same image under OVMF) or stickboot (boot from the captured device image) or stickide (ide boot plus the captured volume as a second IDE disk, same channel) or stickide2 (same, on the other IDE channel)
         required: false
         default: 'ide'
       stick_url:
@@ -131,7 +131,7 @@ jobs:
         ls -la /tmp/OVMF_VARS.fd
 
     - name: Fetch the stick image
-      if: github.event.inputs.boot_mode == 'stick' || github.event.inputs.boot_mode == 'stickboot' || github.event.inputs.boot_mode == 'stickide'
+      if: github.event.inputs.boot_mode == 'stick' || github.event.inputs.boot_mode == 'stickboot' || github.event.inputs.boot_mode == 'stickide' || github.event.inputs.boot_mode == 'stickide2'
       run: |
         curl -fsSL -o /tmp/stick.zip "${{ github.event.inputs.stick_url }}"
         cd /tmp
@@ -182,6 +182,9 @@ jobs:
             ;;
           stickide)
             DRIVE_ARGS="-drive file=$OUTDIR/LiberNT.img,format=raw,if=ide,index=0 -drive file=/tmp/stick.img,format=raw,if=ide,index=1"
+            ;;
+          stickide2)
+            DRIVE_ARGS="-drive file=$OUTDIR/LiberNT.img,format=raw,if=ide,index=0 -drive file=/tmp/stick.img,format=raw,if=ide,index=2"
             ;;
           stickboot)
             DRIVE_ARGS="-drive file=/tmp/stick.img,format=raw,if=ide,index=0"
