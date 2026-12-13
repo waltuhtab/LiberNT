@@ -121,9 +121,19 @@ FstubTransfer(
     if (NT_SUCCESS(Status) && MajorFunction == IRP_MJ_READ && Lba == 0 && SectorCount == 1)
     {
         PUCHAR Sector = Buffer;
+        ULONG Sum = 0;
+        ULONG Index;
 
-        DPRINT1("fstub: lba0 on %p: jump %02x %02x, sig %02x%02x%02x%02x\n",
-                Disk->DeviceObject, Sector[0], Sector[1],
+        for (Index = 0; Index < 512; Index++)
+            Sum += Sector[Index] * (Index + 1);
+
+        DPRINT1("fstub: lba0 on %p sum %08lx first %02x %02x %02x %02x %02x %02x %02x %02x"
+                " at1b0 %02x %02x %02x %02x %02x %02x %02x %02x sig %02x%02x%02x%02x\n",
+                Disk->DeviceObject, Sum,
+                Sector[0], Sector[1], Sector[2], Sector[3],
+                Sector[4], Sector[5], Sector[6], Sector[7],
+                Sector[0x1b0], Sector[0x1b1], Sector[0x1b2], Sector[0x1b3],
+                Sector[0x1b4], Sector[0x1b5], Sector[0x1b6], Sector[0x1b7],
                 Sector[0x1b8], Sector[0x1b9], Sector[0x1ba], Sector[0x1bb]);
     }
 
