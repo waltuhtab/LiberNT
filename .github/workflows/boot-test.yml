@@ -216,15 +216,11 @@ jobs:
             except Exception as exc:
                 return "ERR %s" % exc
 
-        pos = [640, 400]  # QEMU starts the pointer in the middle of the screen
+        pos = [640, 400]  # usb-tablet starts in the middle of the screen
 
-        def move_to(x, y, steps=40):
+        def move_to(x, y):
             dx, dy = x - pos[0], y - pos[1]
-            for k in range(steps):
-                sx = int(round(dx * (k + 1) / steps)) - int(round(dx * k / steps))
-                sy = int(round(dy * (k + 1) / steps)) - int(round(dy * k / steps))
-                if sx or sy:
-                    cmd("mouse_move %d %d" % (sx, sy), 0.03)
+            cmd("mouse_move %d %d" % (dx, dy), 0.4)
             pos[0], pos[1] = x, y
 
         def shot(n):
@@ -233,29 +229,34 @@ jobs:
         def click(x, y):
             move_to(x, y)
             cmd("mouse_button 1", 0.2)
-            cmd("mouse_button 0", 0.8)
+            cmd("mouse_button 0", 0.9)
 
-        shot(1)                      # setup wizard + taskbar
-        click(929, 171)              # close the setup window
+        shot(1)
+        move_to(200, 200)            # calibration: the pointer must land there
         shot(2)
-        click(25, 777)               # start button: the launcher
+        click(929, 171)              # close the setup window
         shot(3)
-        print("esc", cmd("sendkey esc", 0.8))
-        click(1105, 777)             # speaker: the audio panel
+        click(25, 777)               # start button: the launcher
         shot(4)
         print("esc", cmd("sendkey esc", 0.8))
-        click(1155, 777)             # network: the network panel
+        click(1105, 777)             # speaker: the audio panel
         shot(5)
         print("esc", cmd("sendkey esc", 0.8))
-        click(1248, 777)             # bell: notifications
+        click(1155, 777)             # network: the network panel
         shot(6)
+        print("esc", cmd("sendkey esc", 0.8))
+        click(1248, 777)             # bell: notifications
+        shot(7)
+        print("esc", cmd("sendkey esc", 0.8))
+        print("win", cmd("sendkey meta_l", 1.2))   # keyboard fallback for the launcher
+        shot(8)
         print(cmd("info status", 1))
         s.close()
         PY
         for i in $(seq 1 "$BOOTS"); do
           echo "=== boot $i ==="
           qemu-system-x86_64 -m 2048 -smp 2 -accel tcg,thread=multi \
-            $DRIVE_ARGS \
+            $DRIVE_ARGS -device usb-tablet \
             -vga std -display none -no-reboot \
             -serial file:boot/serial-$i.log \
             -monitor unix:boot/monitor-$i.sock,server,nowait &
@@ -276,7 +277,7 @@ jobs:
         done
 
     - name: Look for the boot log inside the image
-      if: always()
+      if: false
       run: |
         mkdir -p boot
         IMG="$OUTDIR/LiberNT.img"
@@ -321,7 +322,7 @@ jobs:
         fi
 
     - name: Compress the image
-      if: always()
+      if: false
       run: |
         IMG="$OUTDIR/LiberNT.img"
         ls -la "$IMG" || true
