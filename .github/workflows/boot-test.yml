@@ -256,7 +256,7 @@ jobs:
         for i in $(seq 1 "$BOOTS"); do
           echo "=== boot $i ==="
           qemu-system-x86_64 -m 2048 -smp 2 -accel tcg,thread=multi \
-            $DRIVE_ARGS -device usb-tablet \
+            $DRIVE_ARGS -device usb-ehci,id=ehci -device usb-tablet,bus=ehci.0 \
             -vga std -display none -no-reboot \
             -serial file:boot/serial-$i.log \
             -monitor unix:boot/monitor-$i.sock,server,nowait &
