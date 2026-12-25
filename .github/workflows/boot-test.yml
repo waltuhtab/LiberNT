@@ -216,24 +216,20 @@ jobs:
             except Exception as exc:
                 return "ERR %s" % exc
 
-        pos = [640, 400]  # usb-tablet starts in the middle of the screen
-
-        def move_to(x, y):
-            dx, dy = x - pos[0], y - pos[1]
-            cmd("mouse_move %d %d" % (dx, dy), 0.4)
-            pos[0], pos[1] = x, y
-
         def shot(n):
             print(n, cmd("screendump boot/screen-%s.ppm" % n, 2))
 
         def click(x, y):
-            move_to(x, y)
-            cmd("mouse_button 1", 0.2)
-            cmd("mouse_button 0", 0.9)
+            # the tablet pointer clamps at the top left corner, so start from there
+            cmd("mouse_move -4000 -4000", 0.6)
+            cmd("mouse_move %d %d" % (x, y), 0.5)
+            cmd("mouse_button 1", 0.25)
+            cmd("mouse_button 0", 1.0)
 
         shot(1)
-        move_to(200, 200)            # calibration: the pointer must land there
-        shot(2)
+        cmd("mouse_move -4000 -4000", 0.6)
+        cmd("mouse_move 200 200", 0.5)
+        shot(2)                      # calibration: the pointer must sit at 200,200
         click(929, 171)              # close the setup window
         shot(3)
         click(25, 777)               # start button: the launcher
@@ -248,8 +244,10 @@ jobs:
         click(1248, 777)             # bell: notifications
         shot(7)
         print("esc", cmd("sendkey esc", 0.8))
-        print("win", cmd("sendkey meta_l", 1.2))   # keyboard fallback for the launcher
-        shot(8)
+        print("win", cmd("sendkey meta_l", 1.2))
+        shot(8)                      # launcher through the Win key
+        print("win+a", cmd("sendkey meta_l-a", 1.2))
+        shot(9)                      # quick settings through the Win key
         print(cmd("info status", 1))
         s.close()
         PY
