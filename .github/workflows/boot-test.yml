@@ -219,42 +219,41 @@ jobs:
         def shot(n):
             print(n, cmd("screendump boot/screen-%s.ppm" % n, 2))
 
-        def click(x, y):
-            # the tablet pointer clamps at the top left corner, so start from there
-            cmd("mouse_move -4000 -4000", 0.6)
-            cmd("mouse_move %d %d" % (x, y), 0.5)
-            cmd("mouse_button 1", 0.25)
-            cmd("mouse_button 0", 1.0)
+        def key(k, wait=1.0):
+            print(k, cmd("sendkey %s" % k, wait))
 
         shot(1)
-        cmd("mouse_move -4000 -4000", 0.6)
-        cmd("mouse_move 200 200", 0.5)
-        shot(2)                      # calibration: the pointer must sit at 200,200
-        click(929, 171)              # close the setup window
-        shot(3)
-        click(25, 777)               # start button: the launcher
+        key("meta_l", 1.5)
+        shot(2)                      # launcher
+        key("esc", 0.8)
+        key("meta_l-a", 1.5)
+        shot(3)                      # quick settings
+        key("tab", 0.8)
         shot(4)
-        print("esc", cmd("sendkey esc", 0.8))
-        click(1105, 777)             # speaker: the audio panel
+        key("tab", 0.8)
         shot(5)
-        print("esc", cmd("sendkey esc", 0.8))
-        click(1155, 777)             # network: the network panel
-        shot(6)
-        print("esc", cmd("sendkey esc", 0.8))
-        click(1248, 777)             # bell: notifications
-        shot(7)
-        print("esc", cmd("sendkey esc", 0.8))
-        print("win", cmd("sendkey meta_l", 1.2))
-        shot(8)                      # launcher through the Win key
-        print("win+a", cmd("sendkey meta_l-a", 1.2))
-        shot(9)                      # quick settings through the Win key
+        key("ret", 1.5)
+        shot(6)                      # whatever the focused tile opened
+        key("esc", 0.8)
+        key("esc", 0.8)
+        key("meta_l-b", 1.5)
+        shot(7)                      # pager / tray focus
+        key("right", 0.8)
+        shot(8)
+        key("right", 0.8)
+        shot(9)
+        key("ret", 1.5)
+        shot(10)
+        key("esc", 0.8)
+        key("alt-f4", 1.5)
+        shot(11)                     # setup window closed by the keyboard
         print(cmd("info status", 1))
         s.close()
         PY
         for i in $(seq 1 "$BOOTS"); do
           echo "=== boot $i ==="
           qemu-system-x86_64 -m 2048 -smp 2 -accel tcg,thread=multi \
-            $DRIVE_ARGS -device usb-ehci,id=ehci -device usb-tablet,bus=ehci.0 \
+            $DRIVE_ARGS \
             -vga std -display none -no-reboot \
             -serial file:boot/serial-$i.log \
             -monitor unix:boot/monitor-$i.sock,server,nowait &
