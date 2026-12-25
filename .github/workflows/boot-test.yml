@@ -208,6 +208,8 @@ jobs:
         time.sleep(0.5)
         s.recv(65536)
 
+        W, H = 1280, 800
+
         def cmd(c, wait=1.0):
             s.sendall((c + "\n").encode())
             time.sleep(wait)
@@ -219,34 +221,32 @@ jobs:
         def shot(n):
             print(n, cmd("screendump boot/screen-%s.ppm" % n, 2))
 
-        def key(k, wait=1.0):
-            print(k, cmd("sendkey %s" % k, wait))
+        def place(x, y):
+            # the pointer clamps at the bottom right corner, so measure from there
+            cmd("mouse_move 4000 4000", 0.8)
+            cmd("mouse_move %d %d" % (x - W, y - H), 0.8)
+
+        def click(x, y):
+            place(x, y)
+            cmd("mouse_button 1", 0.3)
+            cmd("mouse_button 0", 1.0)
 
         shot(1)
-        key("meta_l", 1.5)
-        shot(2)                      # launcher
-        key("esc", 0.8)
-        key("meta_l-a", 1.5)
-        shot(3)                      # quick settings
-        key("tab", 0.8)
+        place(1200, 700)
+        shot(2)                      # calibration: the pointer must sit at 1200,700
+        click(929, 171)              # close the setup window
+        shot(3)
+        click(1105, 777)             # speaker: the audio flyout
         shot(4)
-        key("tab", 0.8)
+        print("esc", cmd("sendkey esc", 0.8))
+        click(1155, 777)             # network: the network flyout
         shot(5)
-        key("ret", 1.5)
-        shot(6)                      # whatever the focused tile opened
-        key("esc", 0.8)
-        key("esc", 0.8)
-        key("meta_l-b", 1.5)
-        shot(7)                      # pager / tray focus
-        key("right", 0.8)
-        shot(8)
-        key("right", 0.8)
-        shot(9)
-        key("ret", 1.5)
-        shot(10)
-        key("esc", 0.8)
-        key("alt-f4", 1.5)
-        shot(11)                     # setup window closed by the keyboard
+        print("esc", cmd("sendkey esc", 0.8))
+        click(1249, 777)             # bell: notifications
+        shot(6)
+        print("esc", cmd("sendkey esc", 0.8))
+        click(1049, 777)             # chevron: hidden icons
+        shot(7)
         print(cmd("info status", 1))
         s.close()
         PY
